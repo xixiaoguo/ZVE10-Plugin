@@ -1389,8 +1389,8 @@ void zvp_lut_apply_adjust_ext_to_packet(const zvp_lut_slot_packet_t *src_pkt,
             out_pkt->ec_sub1_y96[i] = (uint32_t)y1;
         }
     }
-
-                /* 黑白/单色调：coef8 全零，彻底切断 Cb/Cr 通道。
+    
+            /* 黑白/单色调：coef8 全零，彻底切断 Cb/Cr 通道。
      * 64 是 1.0x（色度原样透传），只有 0 才能真正去色。
      * lut3d 在 coef8 之后叠加，故 sepia 的棕褐色调不受影响。 */
     /* is_mono 已在函数开头计算（src_pkt 未被修改），此处复用避免重复声明 */
