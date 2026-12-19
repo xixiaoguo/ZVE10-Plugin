@@ -5190,8 +5190,13 @@ static void test_lut_p0_color_engine_upgrades(void)
         zvp_lut_slot_packet_t mono_out;
         zvp_lut_apply_adjust_ext_to_packet(&mono_src, adj_cc, NULL, &mono_out);
         assert(memcmp(mono_out.photo_matrix, mono_src.photo_matrix, sizeof(mono_src.photo_matrix)) == 0);
-        assert(memcmp(mono_out.photo_coef, mono_src.photo_coef, sizeof(mono_src.photo_coef)) == 0);
-        assert(memcmp(mono_out.live_coef, mono_src.live_coef, sizeof(mono_src.live_coef)) == 0);
+        /* 黑白/单色调：coef8 必须全部归零，彻底切断 Cb/Cr 通道 */
+        for (uint32_t i = 0u; i < 8u; i++) {
+            assert(mono_out.photo_coef[i] == 0);
+            assert(mono_out.live_coef[i] == 0);
+        }
+        assert((mono_out.ch_mask & ZVP_COLOR_CH_COEF8) != 0u);
+        assert((mono_out.flags & ZVP_COLOR_FLAG_DYN_CHROMA) == 0u);
         for (uint32_t i = 0u; i < ZVP_COLOR_LUT3D_ENTRIES; i++) {
             assert(test_sext7(mono_out.grid1620[i] >> 8) == 0);
             assert(test_sext7(mono_out.grid1620[i]) == 0);
