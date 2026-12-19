@@ -1390,6 +1390,22 @@ void zvp_lut_apply_adjust_ext_to_packet(const zvp_lut_slot_packet_t *src_pkt,
         }
     }
 
+                /* 黑白/单色调：coef8 全零，彻底切断 Cb/Cr 通道。
+     * 64 是 1.0x（色度原样透传），只有 0 才能真正去色。
+     * lut3d 在 coef8 之后叠加，故 sepia 的棕褐色调不受影响。 */
+    /* is_mono 已在函数开头计算（src_pkt 未被修改），此处复用避免重复声明 */
+    if (is_mono) {
+        for (uint32_t i = 0u; i < 8u; i++) {
+            out_pkt->photo_coef[i] = 0;
+            out_pkt->live_coef[i]  = 0;
+        }
+        out_pkt->ch_mask |= ZVP_COLOR_CH_COEF8;
+        /* 兜底：decode_slot_packet() 对单色 look 已清除此标志。
+         * 若它被置位，Hook 会调用 zvp_compute_dyn_coef8() 重算并覆盖归零值
+         * （liro/zvp_color_hook.c:465），故此处保险性再清一次。 */
+        out_pkt->flags &= ~ZVP_COLOR_FLAG_DYN_CHROMA;
+    }
+
     if (adj.contrast != 0 || adj.highlights != 0 || adj.shadows != 0 || adj.fade > 0u) {
         apply_tone_curve_adj(out_pkt->ec_sub0_y96, out_pkt->ec_sub0_exps, adj);
         apply_tone_curve_adj(out_pkt->ec_sub1_y96, out_pkt->ec_sub1_exps, adj);
