@@ -9,6 +9,9 @@
 #if ZVP_ENABLE_AWB_PATCH
 #include "zvp_awb_patch.h"
 #endif
+#if ZVP_FEAT_REC_LOCK
+#include "zvp_rec_lock.h"
+#endif
 
 /* ============================================================================
  * 统一模块生命周期注册表 k_modules[] (zvp_module_t)
@@ -1049,6 +1052,78 @@ static const zvp_module_t k_mod_awb_patch = {
 };
 #endif /* ZVP_ENABLE_AWB_PATCH */
 
+#if ZVP_FEAT_REC_LOCK
+static int mod_rec_lock_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_rec_lock_ops_t rops;
+    zvp_bridge_init_rec_lock_ops(&rops);
+    rt->handled_awb_lock_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    return zvp_rec_lock_init(&rt->rec_lock, &rops);
+}
+
+static bool mod_rec_lock_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                              bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    if (zvp_runtime_is_power_quiescing()) {
+        return false;
+    }
+    bool overlay_dirty = false;
+    uint32_t cur_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    if (cur_seq != rt->handled_awb_lock_seq) {
+        rt->handled_awb_lock_seq = cur_seq;
+        if (rt->guard_cleared) {
+            bool prev_vis = zvp_rec_lock_is_awb_locked(&rt->rec_lock);
+            (void)zvp_rec_lock_toggle_manual_awb(&rt->rec_lock, now_ms);
+            if (zvp_rec_lock_is_awb_locked(&rt->rec_lock) != prev_vis) {
+                overlay_dirty = true;
+            }
+        }
+    }
+    if (zvp_rec_lock_tick(&rt->rec_lock, now_ms, rt->guard_cleared)) {
+        overlay_dirty = true;
+    }
+    if (overlay_dirty && out_need_overlay_sync) {
+        *out_need_overlay_sync = true;
+    }
+    return false;
+}
+
+static bool mod_rec_lock_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    uint32_t cur_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    return cur_seq != rt->handled_awb_lock_seq ||
+           zvp_rec_lock_needs_fast_tick(&rt->rec_lock);
+}
+
+static void mod_rec_lock_power_quiesce(zvp_runtime_t *rt)
+{
+    zvp_rec_lock_release_all(&rt->rec_lock, zvp_monotonic_ms(), "power_quiesce");
+}
+
+static int mod_rec_lock_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_rec_lock_reset_factory(&rt->rec_lock, zvp_monotonic_ms());
+}
+
+static void mod_rec_lock_shutdown(zvp_runtime_t *rt)
+{
+    zvp_rec_lock_shutdown(&rt->rec_lock, zvp_monotonic_ms());
+}
+
+static const zvp_module_t k_mod_rec_lock = {
+    .name             = "rec_lock",
+    .init             = mod_rec_lock_init,
+    .tick             = mod_rec_lock_tick,
+    .needs_fast_tick  = mod_rec_lock_needs_fast_tick,
+    .on_power_quiesce = mod_rec_lock_power_quiesce,
+    .reset_factory    = mod_rec_lock_reset_factory,
+    .shutdown         = mod_rec_lock_shutdown,
+};
+#endif /* ZVP_FEAT_REC_LOCK */
+
 static const zvp_module_t k_mod_input = {
     .name            = "input",
     .init            = mod_input_init,
@@ -1103,6 +1178,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_ENABLE_AWB_PATCH
     &k_mod_awb_patch,
+#endif
+#if ZVP_FEAT_REC_LOCK
+    &k_mod_rec_lock,
 #endif
     &k_mod_input,
 };

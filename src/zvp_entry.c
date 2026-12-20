@@ -2718,7 +2718,14 @@ static void runtime_on_animate_at(uint64_t now)
                           pbf_active;
     bool temp_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
                                g_rt.temp_display_enabled && g_rt.temp_valid;
-    bool status_overlay_active = temp_overlay_active;
+#if ZVP_FEAT_REC_LOCK
+    bool awbl_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+                               !g_rt.input.playback_active &&
+                               zvp_rec_lock_is_awb_locked(&g_rt.rec_lock);
+#else
+    bool awbl_overlay_active = false;
+#endif
+    bool status_overlay_active = temp_overlay_active || awbl_overlay_active;
     bool any_display_active = overlay_active || status_overlay_active;
 #if ZVP_FEAT_ASPECT
     bool aspect_active = zvp_aspect_should_display(&g_rt.aspect, g_rt.input.menu_visible);

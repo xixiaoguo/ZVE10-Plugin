@@ -37,9 +37,10 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 | **Display** | **Monitor LUT / Color Pad / AF Box** | ✅ | Log/HLG Monitor LUT restore, long-press `Fn` 2D Color/WB pad baked SOOC, and single-photo playback focus box |
 | **Image** | **4.9K Oversampling & Full-FOV Binning** | ✅ | 4.9K oversampling (1080p `8/10-bit 4:2:2`, 4K 150M) and 1080p `3×3` hardware full-FOV binning for reduced rolling shutter, RAM-only |
 | **Image** | **Safety Shutter** | ✅ | Automatic minimum still shutter speed floor scaled by real-time equivalent focal length (isolated from movie mode) |
+| **Image** | **Recording Auto-Lock (AWB/AE)** | ✅ | 4-mode toggle (`Off / AWB / AE / AWB+AE`) locking AWB & AE while recording with auto-release on stop, top-right `AWB-L` indicator, and manual zoom-lever AWB Lock toggle (native model API, zero NVRAM writes) |
 | **Tools** | **Focus / Film Bracket & Double Exposure** | ✅ | Automated multi-step focus bracketing, 2/3-shot RAM film bracketing, and in-camera Double Exposure with ghost preview & EXIF |
 | **Tools** | **Custom Shutter Sound** | ✅ | Built-in sounds + SD `.WAV` import, per-frame burst trigger, and top-left quick switcher widget |
-| **Control** | **Mode Dial / Lever / Skip S&Q / Touch** | ✅ | 24 zoom-lever actions, Virtual Mode Dial (P/A/S/M & PP), **Skip S&Q Mode (direct Still/Movie toggle without stopping Timecode)**, edge-swipe toggles, and native MENU/Fn/Playback touch |
+| **Control** | **Mode Dial / Lever / Skip S&Q / Touch** | ✅ | 25 zoom-lever actions (incl. manual AWB Lock), Virtual Mode Dial (P/A/S/M & PP), **Skip S&Q Mode (direct Still/Movie toggle without stopping Timecode)**, edge-swipe toggles, and native MENU/Fn/Playback touch |
 | **System** | **Auto Flip / 5GHz Wi-Fi / Safe Reset** | ✅ | 180° flip-screen adaptation, one-tap China-standard 5GHz Wi-Fi toggle, and two-tap Safe Reset |
 | — | **Super Burst (`超级连拍`)** | 🚧 | Planned on the roadmap |
 | — | **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 | In development with Creator App support |
@@ -77,7 +78,7 @@ The Agent automatically fetches the matching **`full`** or **`lite`** release bi
 | **Swipe right from left edge** | Open **Filter Drawer** | Non-blocking shutter; toggleable under **Control** |
 | **Swipe left from right edge** | Toggle **Pose Guide Overlay** | Fits 16:9 above stock bar; toggleable under **Control** |
 | **Hold `Fn` (>=500ms)** | Toggle **2D Color / WB Pad** | Baked into SOOC shots; toggleable under **Control** |
-| **Zoom Lever / Hold Center** | **Virtual Mode Dial** & 24 actions | Independently mappable to W / T under **Control** |
+| **Zoom Lever / Hold Center** | **Virtual Mode Dial** & 25 actions | Independently mappable to W / T under **Control** (incl. manual AWB Lock) |
 
 ---
 

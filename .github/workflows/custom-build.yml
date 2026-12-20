@@ -95,6 +95,10 @@ on:
         description: "[影像] 拍照滤镜记录 ([cap] 日志与 SD 卡 /ZVP/filter_log.csv)"
         type: boolean
         default: false
+      feat_rec_lock:
+        description: "[影像] 录像自动锁定 AWB/AE 与变焦拨杆手动 AWB 锁定"
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -143,6 +147,7 @@ jobs:
           F_WIFI5G: ${{ inputs.feat_wifi5g }}
           F_VIDEO_META: ${{ inputs.feat_video_meta }}
           F_FILTER_LOG: ${{ inputs.feat_filter_log }}
+          F_REC_LOCK: ${{ inputs.feat_rec_lock }}
         run: |
           to_onoff() { [ "$1" = "true" ] && echo "ON" || echo "OFF"; }
 
@@ -178,6 +183,7 @@ jobs:
           -DZVP_FEAT_WIFI5G=$(to_onoff "$F_WIFI5G")
           -DZVP_FEAT_VIDEO_META=$(to_onoff "$F_VIDEO_META")
           -DZVP_FEAT_FILTER_LOG=$(to_onoff "$F_FILTER_LOG")
+          -DZVP_FEAT_REC_LOCK=$(to_onoff "$F_REC_LOCK")
           EOF
           )"
             FEAT_ARGS="$(echo "$FEAT_ARGS" | tr '\n' ' ')"

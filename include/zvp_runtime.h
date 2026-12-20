@@ -49,6 +49,9 @@
 #if ZVP_ENABLE_AWB_PATCH
 #include "zvp_awb_patch.h"
 #endif
+#if ZVP_FEAT_REC_LOCK
+#include "zvp_rec_lock.h"
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 #include "zvp_menu_touch.h"
 #endif
@@ -130,6 +133,9 @@ int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_FILTER_LOG
 int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_REC_LOCK
+int zvp_bridge_init_rec_lock_ops(zvp_rec_lock_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_NATIVE_TOUCH
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops);
@@ -521,6 +527,10 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_ENABLE_AWB_PATCH
     bool awb_opt_enabled;     /* 白平衡优化开关（默认关闭，随 prefs v18 持久化） */
+#endif
+#if ZVP_FEAT_REC_LOCK
+    zvp_rec_lock_ctx_t rec_lock;
+    uint32_t           handled_awb_lock_seq;
 #endif
 #if ZVP_FEAT_SOUND
     uint64_t last_shutter_trig_ms;

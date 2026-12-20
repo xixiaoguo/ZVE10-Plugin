@@ -20,7 +20,8 @@
 #define ZVP_OV_PAD_R      2
 
 enum {
-    OV_BOX = 0,
+    OV_AWBL = 0,
+    OV_BOX,
     OV_BATT,
     OV_ITEM_CNT
 };
@@ -91,6 +92,7 @@ void zvp_ui_overlay_status_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_clear_flag(s_ov.win, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_ov.win, LV_OBJ_FLAG_HIDDEN);
 
+    ov_item_build(&s_ov.it[OV_AWBL], s_ov.win, ZVP_COLOR_FOCUS_AMBER);
     ov_item_build(&s_ov.it[OV_BOX], s_ov.win, ZVP_COLOR_WHITE);
     ov_item_build(&s_ov.it[OV_BATT], s_ov.win, ZVP_COLOR_EDIT_GREEN);
 }
@@ -150,7 +152,9 @@ static void ov_set_vis(ov_item_t *it, bool vis)
 
 static int32_t ov_gap(int left, int right)
 {
-    (void)left;
+    if (left == OV_AWBL) {
+        return 8;
+    }
     if (left == OV_BOX && right == OV_BATT) {
         return 6;
     }
@@ -160,7 +164,7 @@ static int32_t ov_gap(int left, int right)
 /* 从右向左对齐到原厂电池位右缘；只做增量摆放，位置不变不触碰对象 */
 static void ov_relayout(void)
 {
-    static const int k_order[OV_ITEM_CNT] = { OV_BOX, OV_BATT };
+    static const int k_order[OV_ITEM_CNT] = { OV_AWBL, OV_BOX, OV_BATT };
     int seq[OV_ITEM_CNT];
     int n = 0;
     int32_t total = 0;
@@ -226,7 +230,19 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         return;
     }
 
-    /* 仅两个温度数值，白=机身 / 绿=电池 */
+    /* AWB 锁定指示（琥珀色 "AWB-L"）与机身/电池温度数值 */
+#if ZVP_FEAT_REC_LOCK
+    bool awbl_vis = !rt->input.playback_active &&
+                    zvp_rec_lock_is_awb_locked(&rt->rec_lock);
+#else
+    bool awbl_vis = false;
+#endif
+    ov_set_vis(&s_ov.it[OV_AWBL], awbl_vis);
+    if (awbl_vis) {
+        ov_set_text(&s_ov.it[OV_AWBL], "AWB-L");
+        ov_set_color(&s_ov.it[OV_AWBL], ZVP_COLOR_FOCUS_AMBER);
+    }
+
     bool temp_on = rt->temp_display_enabled && rt->temp_valid;
     bool box_vis = temp_on && rt->temp_box_c10 >= 0;
     bool batt_vis = temp_on && rt->temp_batt_c10 >= 0;

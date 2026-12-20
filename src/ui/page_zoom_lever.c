@@ -84,6 +84,11 @@ static bool zoom_func_visible(zvp_zoom_func_t func)
         return false;
     }
 #endif
+#if !ZVP_FEAT_REC_LOCK
+    if (func == ZVP_ZOOM_FUNC_AWB_LOCK) {
+        return false;
+    }
+#endif
     /* 已删除的「虚拟C2 / 虚拟C3」槽位在 ZV-E10 上不存在，不可选 */
     return zvp_zoom_func_selectable(func);
 }
@@ -550,6 +555,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         ZVP_ZOOM_FUNC_EXP_FOCUS,
         ZVP_ZOOM_FUNC_WB,
         ZVP_ZOOM_FUNC_AEL,
+        ZVP_ZOOM_FUNC_AWB_LOCK,
         ZVP_ZOOM_FUNC_AF_MF,
         ZVP_ZOOM_FUNC_PEAKING,
         ZVP_ZOOM_FUNC_ZEBRA,

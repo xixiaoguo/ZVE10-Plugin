@@ -18,6 +18,9 @@
 #if ZVP_ENABLE_AWB_PATCH
 #include "zvp_awb_patch.h"
 #endif
+#if ZVP_FEAT_REC_LOCK
+#include "zvp_rec_lock.h"
+#endif
 
 #include <errno.h>
 
@@ -114,7 +117,13 @@ typedef struct zvp_imaging_ui_ctx {
     lv_obj_t *lbl_awb_badge;
     lv_obj_t *lbl_awb_desc;
 #endif
-    lv_obj_t *bot_cards[4];
+#if ZVP_FEAT_REC_LOCK
+    lv_obj_t *card_reclock;
+    lv_obj_t *badge_reclock;
+    lv_obj_t *lbl_reclock_badge;
+    lv_obj_t *lbl_reclock_desc;
+#endif
+    lv_obj_t *bot_cards[5];
     int       bot_cnt;
 } zvp_imaging_ui_ctx_t;
 
@@ -413,6 +422,9 @@ static lv_obj_t *imaging_first_card(void)
 #endif
 #if ZVP_ENABLE_AWB_PATCH
     if (s_img.card_awb) return s_img.card_awb;
+#endif
+#if ZVP_FEAT_REC_LOCK
+    if (s_img.card_reclock) return s_img.card_reclock;
 #endif
     return NULL;
 }
@@ -725,6 +737,26 @@ static void on_awb_card_clicked(lv_event_t *e)
 }
 #endif
 
+#if ZVP_FEAT_REC_LOCK
+static void reclock_cycle_ui(zvp_runtime_t *rt, const char *src)
+{
+    if (!rt) return;
+    zvp_rec_lock_mode_t next = zvp_rec_lock_cycle_mode(&rt->rec_lock, zvp_monotonic_ms());
+    zvp_logf("[reclock] %s -> mode=%u", src ? src : "ui", (unsigned)next);
+    zvp_ui_refresh(&rt->ui);
+    zvp_ui_sync_overlay(&rt->ui);
+}
+
+static void on_reclock_card_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_img.card_reclock);
+    reclock_cycle_ui(rt, "bento_touch");
+}
+#endif
+
 #if ZVP_FEAT_HIRES
 static void on_hr_back_clicked(lv_event_t *e)
 {
@@ -952,7 +984,8 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_clear_flag(s_img.bento_box, LV_OBJ_FLAG_SCROLLABLE);
 
     const int32_t bot_total = (ZVP_FEAT_VIDEO_META ? 1 : 0) + (ZVP_FEAT_FILTER_LOG ? 1 : 0) +
-                              (ZVP_ENABLE_RAW14_PATCH ? 1 : 0) + (ZVP_ENABLE_AWB_PATCH ? 1 : 0);
+                              (ZVP_ENABLE_RAW14_PATCH ? 1 : 0) + (ZVP_ENABLE_AWB_PATCH ? 1 : 0) +
+                              (ZVP_FEAT_REC_LOCK ? 1 : 0);
     const bool    bot_grid2x2 = (bot_total >= 4);
     const int32_t top_card_h  = bot_grid2x2 ? 90 : 118;
     const int32_t top_gap     = bot_grid2x2 ? 6 : 8;
@@ -1041,10 +1074,10 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(saf_go, 16, top_hint_y);
 #endif
 
-    /* 底排开关卡：录像元数据 / 滤镜记录 / RAW 位深 / 白平衡优化
-     * 1..3 项单排等分，4 项自动排为 2x2 等宽网格（299x82，间距 10x6） */
-#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH
-    const int32_t bot_cols  = bot_grid2x2 ? 2 : bot_total;
+    /* 底排开关卡：录像元数据 / 滤镜记录 / RAW 位深 / 白平衡优化 / 录像锁定
+     * 1..3 项单排等分，4 项排为 2x2，5 项排为 3x2（196x82，间距 10x6） */
+#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH || ZVP_FEAT_REC_LOCK
+    const int32_t bot_cols  = (bot_total >= 5) ? 3 : (bot_grid2x2 ? 2 : bot_total);
     const int32_t bot_w     = (bot_cols >= 3) ? 196 : (bot_cols >= 2) ? 299 : 608;
     const int32_t bot_h     = bot_grid2x2 ? 82 : 100;
     const int32_t bot_gap_y = 6;
@@ -1176,6 +1209,35 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
         if (bot_grid2x2) lv_obj_set_style_text_line_space(s_img.lbl_awb_desc, -4, 0);
         lv_label_set_long_mode(s_img.lbl_awb_desc, LV_LABEL_LONG_WRAP);
         s_img.bot_cards[s_img.bot_cnt++] = s_img.card_awb;
+    }
+#endif
+
+#if ZVP_FEAT_REC_LOCK
+    {
+        int32_t bi = s_img.bot_cnt;
+        int32_t cx = 16 + (bi % bot_cols) * (bot_w + 10);
+        int32_t cy = next_y + (bi / bot_cols) * (bot_h + bot_gap_y);
+        s_img.card_reclock = lv_button_create(s_img.bento_box);
+        lv_obj_set_pos(s_img.card_reclock, cx, cy);
+        lv_obj_set_size(s_img.card_reclock, bot_w, bot_h);
+        zvp_ui_style_m1_card(s_img.card_reclock, false);
+        lv_obj_add_event_cb(s_img.card_reclock, on_reclock_card_clicked, LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *lt_rl = zvp_ui_make_label(s_img.card_reclock,
+                                            ZVP_TR("录像锁定", "Rec Lock", "Khóa quay", "録画ロック", "ล็อกถ่าย"),
+                                            &zvp_font_zh20, ZVP_COLOR_WHITE);
+        lv_obj_set_pos(lt_rl, pad_x, title_y);
+        lv_obj_set_width(lt_rl, title_w);
+        lv_label_set_long_mode(lt_rl, LV_LABEL_LONG_CLIP);
+        s_img.badge_reclock = zvp_ui_make_m1_badge(s_img.card_reclock, &s_img.lbl_reclock_badge);
+        lv_obj_align(s_img.badge_reclock, LV_ALIGN_TOP_RIGHT, badge_r, title_y);
+
+        s_img.lbl_reclock_desc = zvp_ui_make_label(s_img.card_reclock, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+        lv_obj_set_pos(s_img.lbl_reclock_desc, pad_x, desc_y);
+        lv_obj_set_width(s_img.lbl_reclock_desc, bot_w - pad_x * 2);
+        if (bot_grid2x2) lv_obj_set_style_text_line_space(s_img.lbl_reclock_desc, -4, 0);
+        lv_label_set_long_mode(s_img.lbl_reclock_desc, LV_LABEL_LONG_WRAP);
+        s_img.bot_cards[s_img.bot_cnt++] = s_img.card_reclock;
     }
 #endif
 #endif
@@ -1567,6 +1629,30 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     }
 #endif
 
+#if ZVP_FEAT_REC_LOCK
+    if (s_img.card_reclock) {
+        zvp_rec_lock_mode_t m = rt->rec_lock.mode;
+        bool rl_on = (m != ZVP_REC_LOCK_OFF);
+        const char *badge_txt = ZVP_TR("关闭", "OFF", "Tắt", "切", "ปิด");
+        const char *desc_txt  = ZVP_TR("录影不自动锁定", "No auto lock", "Không khóa tự động", "録画時自動ロックなし", "ไม่ล็อกอัตโนมัติ");
+        if (m == ZVP_REC_LOCK_AWB) {
+            badge_txt = "AWB";
+            desc_txt  = ZVP_TR("录影锁自动白平衡", "Lock AWB while rec", "Khóa AWB khi quay", "録画中AWB固定", "ล็อก AWB ขณะอัด");
+        } else if (m == ZVP_REC_LOCK_AE) {
+            badge_txt = "AE";
+            desc_txt  = ZVP_TR("录影锁自动曝光", "Lock AE while rec", "Khóa AE khi quay", "録画中AE固定", "ล็อก AE ขณะอัด");
+        } else if (m == ZVP_REC_LOCK_BOTH) {
+            badge_txt = "AWB+AE";
+            desc_txt  = ZVP_TR("录影同步锁 AWB/AE", "Lock AWB & AE", "Khóa AWB & AE", "録画中AWB/AE固定", "ล็อก AWB และ AE");
+        }
+        zvp_ui_set_m1_card_active(s_img.card_reclock, rl_on);
+        zvp_ui_set_m1_badge(s_img.badge_reclock, s_img.lbl_reclock_badge,
+                            badge_txt,
+                            rl_on ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        zvp_ui_set_label_if_changed(s_img.lbl_reclock_desc, desc_txt);
+    }
+#endif
+
 #if ZVP_FEAT_HIRES
     /* 2. 刷新视频采样扁平矩阵子页 */
     if (s_img.sub_hires) {
@@ -1840,7 +1926,7 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     (void)rt;
     lv_obj_t *cur = ui->focused_obj;
-    lv_obj_t *cards[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+    lv_obj_t *cards[7] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL };
     int cnt = 0;
 
 #if ZVP_FEAT_HIRES
@@ -1860,6 +1946,9 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 #endif
 #if ZVP_ENABLE_AWB_PATCH
     if (s_img.card_awb) cards[cnt++] = s_img.card_awb;
+#endif
+#if ZVP_FEAT_REC_LOCK
+    if (s_img.card_reclock) cards[cnt++] = s_img.card_reclock;
 #endif
 
     int idx = -1;
@@ -1889,7 +1978,7 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         }
     }
     if (bot_idx >= 0) {
-        int bot_cols = (s_img.bot_cnt >= 4) ? 2 : s_img.bot_cnt;
+        int bot_cols = (s_img.bot_cnt >= 5) ? 3 : (s_img.bot_cnt >= 4) ? 2 : s_img.bot_cnt;
         int row = bot_idx / bot_cols;
         int col = bot_idx % bot_cols;
         if (act_mask & ZVP_ACT_NAV_UP) {
@@ -1901,8 +1990,12 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
                 zvp_ui_shell_focus_active_tab(ui);
             }
         } else if (act_mask & ZVP_ACT_NAV_DOWN) {
-            int next = (row + 1) * bot_cols + col;
-            if (next < s_img.bot_cnt) {
+            int next_row_start = (row + 1) * bot_cols;
+            if (next_row_start < s_img.bot_cnt) {
+                int next = next_row_start + col;
+                if (next >= s_img.bot_cnt) {
+                    next = s_img.bot_cnt - 1;
+                }
                 zvp_ui_set_focus_obj(ui, s_img.bot_cards[next]);
             }
         } else if (act_mask & ZVP_ACT_NAV_LEFT) {
@@ -1948,6 +2041,11 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 #if ZVP_ENABLE_AWB_PATCH
             if (cur == s_img.card_awb && rt) {
                 awb_toggle_opt(rt, "key_ok");
+            }
+#endif
+#if ZVP_FEAT_REC_LOCK
+            if (cur == s_img.card_reclock && rt) {
+                reclock_cycle_ui(rt, "key_ok");
             }
 #endif
         }

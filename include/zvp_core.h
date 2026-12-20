@@ -59,6 +59,9 @@
 #ifndef ZVP_FEAT_FILTER_LOG
 #define ZVP_FEAT_FILTER_LOG 1
 #endif
+#ifndef ZVP_FEAT_REC_LOCK
+#define ZVP_FEAT_REC_LOCK 1
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -298,7 +301,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
     ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（可单独绑定 W / T 或两端同时占用，不占原厂键槽） */
     ZVP_ZOOM_FUNC_POSE_GUIDE     = 26, /* 姿势线稿引导开关/切下一张（纯插件动作，不占原厂键槽） */
-    ZVP_ZOOM_FUNC_COUNT          = 27
+    ZVP_ZOOM_FUNC_AWB_LOCK       = 27, /* 手动 AWB 锁定开关（纯插件动作，不占原厂键槽） */
+    ZVP_ZOOM_FUNC_COUNT          = 28
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
@@ -443,6 +447,8 @@ typedef struct zvp_input_state {
         int16_t w;
         int16_t h;
     } extra_floats[ZVP_INPUT_MAX_EXTRA_FLOATS];
+    /* 变焦拨杆触发手动 AWB 锁定的原子计数（避免占用已满的 32 位 act_mask） */
+    volatile uint32_t awb_lock_toggle_seq;
 } zvp_input_state_t;
 
 void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode);

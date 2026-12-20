@@ -201,6 +201,12 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         "姿势引导", "Pose Guide", "Dáng mẫu",
         "ポーズガイド", "ไกด์ท่าโพส"
     },
+    /* 不占用任何原厂自定义键槽：纯插件手动 AWB 锁定切换 */
+    [ZVP_ZOOM_FUNC_AWB_LOCK] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "AWB锁定", "AWB Lock", "Khóa AWB",
+        "AWBロック", "ล็อก AWB"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -314,7 +320,8 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
            func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
            func == ZVP_ZOOM_FUNC_MODE_DIAL ||
-           func == ZVP_ZOOM_FUNC_POSE_GUIDE;
+           func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
+           func == ZVP_ZOOM_FUNC_AWB_LOCK;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -783,6 +790,11 @@ static bool zoom_func_is_enabled(zvp_zoom_func_t func)
         return false;
     }
 #endif
+#if !ZVP_FEAT_REC_LOCK
+    if (func == ZVP_ZOOM_FUNC_AWB_LOCK) {
+        return false;
+    }
+#endif
     return (uint32_t)func < (uint32_t)ZVP_ZOOM_FUNC_COUNT;
 }
 
@@ -840,6 +852,10 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
             if (func == ZVP_ZOOM_FUNC_POSE_GUIDE) {
                 return ZVP_ACT_CYCLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS;
             }
+            if (func == ZVP_ZOOM_FUNC_AWB_LOCK) {
+                __atomic_add_fetch(&st->awb_lock_toggle_seq, 1u, __ATOMIC_RELEASE);
+                return ZVP_ACT_CONSUME_SYS;
+            }
             return remap_act | ZVP_ACT_CONSUME_SYS;
         }
         return ZVP_ACT_CONSUME_SYS;
@@ -848,7 +864,8 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         *io_is_down = false;
         if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
             func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
-            func == ZVP_ZOOM_FUNC_POSE_GUIDE) {
+            func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
+            func == ZVP_ZOOM_FUNC_AWB_LOCK) {
             return ZVP_ACT_CONSUME_SYS;
         }
         return remap_act | ZVP_ACT_CONSUME_SYS;

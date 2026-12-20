@@ -571,7 +571,13 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #endif
     bool show_temp = (!show_menu && !show_drawer && rt->temp_display_enabled &&
                       rt->temp_valid);
-    bool show_status = show_temp;
+#if ZVP_FEAT_REC_LOCK
+    bool show_awbl = (!show_menu && !show_drawer && !pb_open &&
+                      zvp_rec_lock_is_awb_locked(&rt->rec_lock));
+#else
+    bool show_awbl = false;
+#endif
+    bool show_status = show_temp || show_awbl;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,

@@ -126,6 +126,14 @@ typedef struct zvp_cal_falsecolor_cfg {
     double skin_high;
     double near_clip;   /* [near_clip, clip): 黄（近裁切） */
     double clip;        /* >= clip: 红（裁切） */
+    /* Optional skin target: if skin > 0, the green band is skin +/- skin_tol_stops, converted through the
+     * active monitor curve in scene-linear stops (skin_low/skin_high are then ignored).
+     * 可选肤色目标：skin > 0 时绿带 = skin ± skin_tol_stops（按当前监看曲线换算为场景线性档位） */
+    double skin;
+    double skin_tol_stops;
+    /* Optional glare warning (needs skin): if > 0, [skin + skin_hot stops, near_clip) is orange.
+     * 可选高光警告（需 skin）：> 0 时 [skin + skin_hot 档, near_clip) 显示橙色 */
+    double skin_hot;
 } zvp_cal_falsecolor_cfg_t;
 
 typedef struct zvp_cal_params {
@@ -205,6 +213,7 @@ typedef struct zvp_color_cal_ctx {
     uint8_t           monitor_lut;   /* zvp_cal_monitor_lut_t (ZVP_CAL_MON_*) 仅屏显还原 LUT，零污染原片 */
     bool              false_color;   /* 仅监看伪色模式（叠加于 monitor_lut 还原曲线） */
     zvp_cal_falsecolor_cfg_t fc_cfg; /* 伪色阈值（Rec.709 IRE，SD 卡配置加载） */
+    bool              fc_cfg_bad;    /* FALSECOLOR.TXT present but invalid: shown in the status line / 配置无效 */
     zvp_cal_params_t  params;        /* 当前亮度档位 8 轴参数 (与 profiles[active_bright] 同步) */
     zvp_cal_profile_t profiles[ZVP_CAL_BRIGHT_COUNT];
 

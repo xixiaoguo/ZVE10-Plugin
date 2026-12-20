@@ -2312,3 +2312,118 @@ int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops)
     return 0;
 }
 #endif /* ZVP_FEAT_FILTER_LOG */
+
+#if ZVP_FEAT_REC_LOCK
+#if !defined(ZVP_HOST_TEST)
+typedef int (*zvp_rl_fn_get_i_t)(void);
+typedef int (*zvp_rl_fn_set_i_t)(int val);
+
+static struct {
+    bool              probed;
+    zvp_rl_fn_get_i_t get_ael;
+    zvp_rl_fn_set_i_t set_ael;
+    zvp_rl_fn_get_i_t get_awbl;
+} s_rl_syms;
+
+static void rl_ensure_syms(void)
+{
+    if (s_rl_syms.probed) {
+        return;
+    }
+    s_rl_syms.probed = true;
+    s_rl_syms.get_ael = (zvp_rl_fn_get_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAel6getAelEv", "/usr/lib/viewUnified2.so");
+    s_rl_syms.set_ael = (zvp_rl_fn_set_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAel6setAelEi", "/usr/lib/viewUnified2.so");
+    s_rl_syms.get_awbl = (zvp_rl_fn_get_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAwb6getAwbEv", "/usr/lib/viewUnified2.so");
+    zvp_logf("[reclock] syms get_ael=%p set_ael=%p get_awbl=%p",
+             (void *)s_rl_syms.get_ael,
+             (void *)s_rl_syms.set_ael,
+             (void *)s_rl_syms.get_awbl);
+}
+
+static bool rl_plat_is_recording(void)
+{
+#if ZVP_FEAT_ZOOM_LEVER
+    zvp_shoot_state_t ss;
+    zvp_bridge_read_shoot_state(&ss);
+    if (ss.valid) {
+        return ss.recording;
+    }
+#endif
+    return zvp_hal_is_movie_recording();
+}
+
+static bool rl_plat_read_wb_mode(int *out_mode)
+{
+    if (!out_mode) {
+        return false;
+    }
+    zvp_wb_state_t wb;
+    if (!zvp_bridge_wb_read(&wb) || !wb.valid) {
+        return false;
+    }
+    *out_mode = wb.mode;
+    return true;
+}
+
+static int rl_plat_get_ael(void)
+{
+    rl_ensure_syms();
+    return s_rl_syms.get_ael ? s_rl_syms.get_ael() : -1;
+}
+
+static int rl_plat_set_ael(int val)
+{
+    rl_ensure_syms();
+    if (!s_rl_syms.set_ael) {
+        return -ENOSYS;
+    }
+    return s_rl_syms.set_ael(val);
+}
+
+static int rl_plat_get_awbl(void)
+{
+    rl_ensure_syms();
+    return s_rl_syms.get_awbl ? s_rl_syms.get_awbl() : -1;
+}
+
+static int rl_plat_set_awbl(bool lock)
+{
+    unsigned long key = 0x9BEu;
+    int val = lock ? ZVP_RECLOCK_AWBL_ON : ZVP_RECLOCK_AWBL_OFF;
+    int nrc = 0;
+    return zvp_hal_model_exec_ints(false, ZVP_SONY_MODEL_CAMERA_VIEW,
+                                   0xD4u, 1u, &key, &val, &nrc);
+}
+
+static void rl_plat_log(const char *msg)
+{
+    if (msg && msg[0]) {
+        zvp_logf("%s", msg);
+    }
+}
+#endif /* !ZVP_HOST_TEST */
+
+int zvp_bridge_init_rec_lock_ops(zvp_rec_lock_ops_t *out_ops)
+{
+    if (!out_ops) {
+        return -1;
+    }
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->read_file         = zvp_hal_read_file;
+    out_ops->atomic_write_file = zvp_hal_atomic_write_file;
+    out_ops->remove_file       = zvp_hal_remove_file;
+    out_ops->is_recording      = rl_plat_is_recording;
+    out_ops->read_wb_mode      = rl_plat_read_wb_mode;
+    out_ops->get_ael           = rl_plat_get_ael;
+    out_ops->set_ael           = rl_plat_set_ael;
+    out_ops->get_awbl          = rl_plat_get_awbl;
+    out_ops->set_awbl          = rl_plat_set_awbl;
+    out_ops->log_line          = rl_plat_log;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_REC_LOCK */

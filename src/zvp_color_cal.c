@@ -614,6 +614,9 @@ void zvp_cal_falsecolor_defaults(zvp_cal_falsecolor_cfg_t *out_cfg)
      * would mark S-Log3 highlights 2-3 stops below clipping */
     out_cfg->near_clip = 97.0;
     out_cfg->clip = 99.0;
+    out_cfg->skin = 0.0;
+    out_cfg->skin_tol_stops = 1.0 / 3.0;
+    out_cfg->skin_hot = 0.0;
 }
 
 static char fc_ascii_lower(char c)
@@ -718,7 +721,10 @@ int zvp_cal_falsecolor_parse(const char *text, zvp_cal_falsecolor_cfg_t *inout_c
         bool is_skin_hi = fc_key_eq(key, klen, "skin_high");
         bool is_near = fc_key_eq(key, klen, "near_clip");
         bool is_clip = fc_key_eq(key, klen, "clip");
-        if (!(is_below || is_black || is_skin_lo || is_skin_hi || is_near || is_clip)) {
+        bool is_skin = fc_key_eq(key, klen, "skin");
+        bool is_tol = fc_key_eq(key, klen, "skin_tol_stops");
+        bool is_hot = fc_key_eq(key, klen, "skin_hot");
+        if (!(is_below || is_black || is_skin_lo || is_skin_hi || is_near || is_clip || is_skin || is_tol || is_hot)) {
             continue;
         }
         double val = 0.0;
@@ -730,15 +736,55 @@ int zvp_cal_falsecolor_parse(const char *text, zvp_cal_falsecolor_cfg_t *inout_c
         else if (is_skin_lo) cfg.skin_low = val;
         else if (is_skin_hi) cfg.skin_high = val;
         else if (is_near) cfg.near_clip = val;
+        else if (is_skin) cfg.skin = val;
+        else if (is_tol) cfg.skin_tol_stops = val;
+        else if (is_hot) cfg.skin_hot = val;
         else cfg.clip = val;
     }
-    if (!(cfg.below_black <= cfg.black && cfg.black <= cfg.skin_low &&
-          cfg.skin_low <= cfg.skin_high && cfg.skin_high <= cfg.near_clip &&
-          cfg.near_clip <= cfg.clip)) {
+    bool skin_ok = (cfg.skin > 0.0)
+        ? (cfg.black <= cfg.skin && cfg.skin <= cfg.near_clip && cfg.skin_tol_stops > 0.0 && cfg.skin_tol_stops <= 3.0)
+        : (cfg.black <= cfg.skin_low && cfg.skin_low <= cfg.skin_high && cfg.skin_high <= cfg.near_clip);
+    bool hot_ok = cfg.skin_hot == 0.0 || (cfg.skin > 0.0 && cfg.skin_hot > cfg.skin_tol_stops && cfg.skin_hot <= 3.0);
+    if (!(cfg.below_black <= cfg.black && skin_ok && hot_ok && cfg.near_clip <= cfg.clip)) {
         return -EINVAL;
     }
     *inout_cfg = cfg;
     return 0;
+}
+
+/* Scene-linear light for a monitor curve input code, for skin +/- stops. Modes without a log model
+ * (Cine, ITU709) use a 2.2 display gamma as the approximation. / 档位换算用的场景线性光 */
+static double fc_scene_linear(uint8_t mode, double x)
+{
+    switch (mode) {
+    case ZVP_CAL_MON_SLOG3_CINE:
+    case ZVP_CAL_MON_SLOG3:
+        return monitor_slog3_linear(x);
+    case ZVP_CAL_MON_SLOG2:
+        return monitor_slog2_linear(x);
+    case ZVP_CAL_MON_HLG:
+        return monitor_hlg_linear(x);
+    default:
+        return zvp_cal_pow(clamp01(x), 2.2);
+    }
+}
+
+static double fc_ire_of_code(bool mon_active, uint8_t mode, double mon_white, double u)
+{
+    double restored = clamp01(mon_active ? eval_monitor_1d(mode, u) : u);
+    return clamp01(restored / mon_white) * 100.0;
+}
+
+/* Input code where f(code) reaches target; f is monotonic rising in all monitor modes. / 二分求码值 */
+static double fc_code_where(bool by_ire, bool mon_active, uint8_t mode, double mon_white, double target)
+{
+    double lo = 0.0, hi = 1.0;
+    for (int it = 0; it < 40; ++it) {
+        double mid = 0.5 * (lo + hi);
+        double v = by_ire ? fc_ire_of_code(mon_active, mode, mon_white, mid) : fc_scene_linear(mode, mid);
+        if (v < target) lo = mid; else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
@@ -766,8 +812,11 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
     }
 
     static const uint32_t k_hw_map[3] = { ZVP_CAL_HW_CH_R, ZVP_CAL_HW_CH_G, ZVP_CAL_HW_CH_B };
-    /* Rec.709 亮度权重：Q2.9 取整为 109/366/37，和严格等于 512（灰轴无偏色） */
-    static const double k_luma_w[3] = { 0.2126, 0.7152, 0.0722 };
+    /* Rec.709 亮度权重：Q2.9 取整为 109/366/37，和严格等于 512（灰轴无偏色）
+     * HLG is BT.2020: weights 0.2627/0.6780/0.0593 (Q2.9 135/347/30, sum 512) / HLG 用 BT.2020 亮度权重 */
+    static const double k_luma_709[3] = { 0.2126, 0.7152, 0.0722 };
+    static const double k_luma_2020[3] = { 0.2627, 0.6780, 0.0593 };
+    const double *k_luma_w = (monitor_lut == ZVP_CAL_MON_HLG) ? k_luma_2020 : k_luma_709;
 
     /* MatrixA 三行均为亮度权重 → R'=G'=B'=Y（输入信号码值的加权亮度） */
     for (uint32_t r = 0u; r < 3u; ++r) {
@@ -780,6 +829,7 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
     static const double k_c_blue[3]   = { 0.00, 0.00, 1.00 };
     static const double k_c_green[3]  = { 0.00, 1.00, 0.00 };
     static const double k_c_yellow[3] = { 1.00, 1.00, 0.00 };
+    static const double k_c_orange[3] = { 1.00, 0.50, 0.00 };
     static const double k_c_red[3]    = { 1.00, 0.00, 0.00 };
 
     bool mon_active = (monitor_lut > ZVP_CAL_MON_OFF && monitor_lut < ZVP_CAL_MON_COUNT);
@@ -789,6 +839,19 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
         mon_white = clamp01(eval_monitor_1d(monitor_lut, 1.0));
         if (mon_white < 0.05) {
             mon_white = 1.0;
+        }
+    }
+    double skin_low = fc->skin_low, skin_high = fc->skin_high;
+    double skin_hot = 101.0; /* off: above any IRE / 关闭 */
+    if (fc->skin > 0.0) {
+        /* skin +/- tol stops of scene light, back through the same curve / 肤色 ± 档位，经同一曲线换回 IRE */
+        double l = fc_scene_linear(monitor_lut, fc_code_where(true, mon_active, monitor_lut, mon_white, fc->skin));
+        double f = zvp_cal_pow(2.0, fc->skin_tol_stops);
+        skin_low = fc_ire_of_code(mon_active, monitor_lut, mon_white, fc_code_where(false, mon_active, monitor_lut, mon_white, l / f));
+        skin_high = fc_ire_of_code(mon_active, monitor_lut, mon_white, fc_code_where(false, mon_active, monitor_lut, mon_white, l * f));
+        if (fc->skin_hot > 0.0) {
+            skin_hot = fc_ire_of_code(mon_active, monitor_lut, mon_white,
+                                      fc_code_where(false, mon_active, monitor_lut, mon_white, l * zvp_cal_pow(2.0, fc->skin_hot)));
         }
     }
     for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; ++i) {
@@ -804,8 +867,10 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
             col = k_c_purple;
         } else if (ire < fc->black) {
             col = k_c_blue;
-        } else if (ire >= fc->skin_low && ire < fc->skin_high) {
+        } else if (ire >= skin_low && ire < skin_high) {
             col = k_c_green;
+        } else if (ire >= skin_hot && ire < fc->near_clip) {
+            col = k_c_orange;
         } else if (ire >= fc->near_clip && ire < fc->clip) {
             col = k_c_yellow;
         } else if (ire >= fc->clip) {
@@ -863,12 +928,14 @@ static int load_falsecolor_cfg(zvp_color_cal_ctx_t *ctx)
             have = true;
         }
     }
+    ctx->fc_cfg_bad = false;
     if (!have) {
         ctx->fc_cfg = cfg;
         return -ENOENT;
     }
     buf[got] = '\0';
     if (zvp_cal_falsecolor_parse(buf, &cfg) != 0) {
+        ctx->fc_cfg_bad = true;
         return -EINVAL; /* 解析失败保留原配置 */
     }
     ctx->fc_cfg = cfg;
@@ -1227,8 +1294,9 @@ static int apply_internal_ex(zvp_color_cal_ctx_t *ctx, bool sync_sources, uint64
             const char *rlbl = (ctx->monitor_lut > ZVP_CAL_MON_OFF && ctx->monitor_lut < ZVP_CAL_MON_COUNT)
                                    ? zvp_cal_monitor_label(ctx->monitor_lut, true) : "OFF";
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("仅监看 伪色 [%s] · %s", "False Color [%s] · %s", "Màu giả [%s] · %s", "偽色 [%s] · %s", "สีหลอก [%s] · %s"),
-                     blbl, rlbl);
+                     ZVP_TR("仅监看 伪色 [%s] · %s%s", "False Color [%s] · %s%s", "Màu giả [%s] · %s%s", "偽色 [%s] · %s%s", "สีหลอก [%s] · %s%s"),
+                     blbl, rlbl, ctx->fc_cfg_bad
+                         ? ZVP_TR(" · TXT无效", " · TXT invalid", " · TXT lỗi", " · TXT無効", " · TXT ผิด") : "");
         } else if (!ctx->enabled && mon_on) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
                      ZVP_TR("仅监看 [%s] · %s (零污染)", "Monitor [%s] · %s (Clean)", "Xem LUT [%s] · %s", "モニタのみ [%s] · %s", "ดู LUT [%s] · %s"),
